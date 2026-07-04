@@ -1,0 +1,638 @@
+{
+  "name": "Company Research Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "f78a9350-2357-420e-9649-e2ee0047d71c",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -560,
+        -128
+      ],
+      "webhookId": "2eaed4ac-690a-4d1b-8361-a98d3d19291c",
+      "credentials": {
+        "telegramApi": {
+          "id": "D97xziB7mWfr5vRQ",
+          "name": "ресерч"
+        }
+      },
+      "notes": "Отдельный бот для этого проекта. Пользователь пишет: 'Проанализируй компанию X'."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1",
+              "name": "chat_id",
+              "value": "={{ $json.message.chat.id }}",
+              "type": "string"
+            },
+            {
+              "id": "e2",
+              "name": "user_text",
+              "value": "={{ ($json.message.text || '').trim() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "22243014-0764-4ac8-97a1-c76d4bca2bd9",
+      "name": "Извлечь запрос",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -352,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama-3.3-70b-versatile\",\n  \"temperature\": 0,\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Извлеки из запроса пользователя название компании для анализа. Верни ТОЛЬКО валидный JSON: {\\\"company\\\": string, \\\"valid\\\": boolean}. company — название компании (или сайт, если указан). valid — true, если это осмысленный запрос на анализ компании; false, если название не понятно или это не запрос про компанию.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify($json.user_text) }}\n    }\n  ]\n}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "4bd5b602-b9ea-4fca-b925-5a45fc0d7612",
+      "name": "Извлечь компанию (LLM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -160,
+        -128
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "STIofd0h45KlV0dB",
+          "name": "Header Auth account"
+        }
+      },
+      "notes": "LLM выделяет название компании из свободного запроса. Header Auth: Authorization = Bearer <groq_key>."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p1",
+              "name": "chat_id",
+              "value": "={{ $('Извлечь запрос').item.json.chat_id }}",
+              "type": "string"
+            },
+            {
+              "id": "p2",
+              "name": "company",
+              "value": "={{ JSON.parse($json.choices[0].message.content).company }}",
+              "type": "string"
+            },
+            {
+              "id": "p3",
+              "name": "valid",
+              "value": "={{ JSON.parse($json.choices[0].message.content).valid }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d0d6b3ed-bc5f-460d-a823-4466a3c1e0c0",
+      "name": "Разобрать компанию",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        48,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "v1",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c0cb913c-41f7-46c5-9e05-8cde3675bbf2",
+      "name": "Запрос валиден?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        256,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.tavily.com/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": {{ JSON.stringify('Компания ' + $json.company + ': чем занимается, ниша, руководство, последние новости') }},\n  \"search_depth\": \"advanced\",\n  \"max_results\": 6,\n  \"include_answer\": true\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "cd298cf2-5675-435a-9e5c-ddac84020d67",
+      "name": "Tavily: поиск",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        -224
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "0kATN5bBQZQtlUhD",
+          "name": "тевили"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "Поиск через Tavily. Header Auth: Authorization = Bearer <tavily_key>. Возвращает results[] с очищенным текстом + answer."
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst company = $('Разобрать компанию').item.json.company;\nconst chat_id = $('Разобрать компанию').item.json.chat_id;\n\nlet material = '';\nlet search_ok = true;\n\nif (data.answer) {\n  material += 'КРАТКАЯ ВЫЖИМКА: ' + data.answer + '\\n\\n';\n}\n\nif (Array.isArray(data.results) && data.results.length > 0) {\n  material += 'ИСТОЧНИКИ:\\n';\n  data.results.forEach((r, i) => {\n    material += `\\n[${i+1}] ${r.title || ''}\\nURL: ${r.url || ''}\\n${(r.content || '').slice(0, 800)}\\n`;\n  });\n} else {\n  search_ok = false;\n}\n\nif (!material.trim()) {\n  search_ok = false;\n  material = '(поиск не дал результатов)';\n}\n\nreturn [{ json: { company, chat_id, material, search_ok } }];"
+      },
+      "id": "656ee64e-bcbf-45e7-8c20-b682b9f35801",
+      "name": "Собрать материал",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        -224
+      ],
+      "notes": "Склеивает answer + results Tavily в единый текст для анализа."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama-3.3-70b-versatile\",\n  \"temperature\": 0.2,\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Ты аналитик отдела продаж. На основе собранного материала составь досье по компании для менеджера, который будет ей звонить. Верни ТОЛЬКО валидный JSON по схеме: {\\\"company\\\": string, \\\"industry\\\": string, \\\"description\\\": string, \\\"decision_makers\\\": string, \\\"news\\\": string, \\\"sales_hooks\\\": string}. industry — ниша/рынок. description — чем занимается, 1-2 предложения. decision_makers — ключевые лица/ЛПР, если есть в материале, иначе 'не найдено'. news — свежие новости/инфоповоды, если есть, иначе 'не найдено'. sales_hooks — 2-3 зацепки для продаж: о чём говорить на звонке, какие боли или возможности. Если материала мало — честно указывай 'недостаточно данных' в нужных полях. Отвечай на русском, кратко и по делу.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify('КОМПАНИЯ: ' + $json.company + '\\n\\nСОБРАННЫЙ МАТЕРИАЛ:\\n' + $json.material) }}\n    }\n  ]\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "d4fe48da-038f-4999-989a-1fa858b9bb68",
+      "name": "LLM: составить досье",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        848,
+        -224
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "STIofd0h45KlV0dB",
+          "name": "Header Auth account"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "notes": "LLM формирует структурированное досье поверх собранного материала."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d0",
+              "name": "chat_id",
+              "value": "={{ $('Собрать материал').item.json.chat_id }}",
+              "type": "string"
+            },
+            {
+              "id": "d1",
+              "name": "company",
+              "value": "={{ JSON.parse($json.choices[0].message.content).company }}",
+              "type": "string"
+            },
+            {
+              "id": "d2",
+              "name": "industry",
+              "value": "={{ JSON.parse($json.choices[0].message.content).industry }}",
+              "type": "string"
+            },
+            {
+              "id": "d3",
+              "name": "description",
+              "value": "={{ JSON.parse($json.choices[0].message.content).description }}",
+              "type": "string"
+            },
+            {
+              "id": "d4",
+              "name": "decision_makers",
+              "value": "={{ JSON.parse($json.choices[0].message.content).decision_makers }}",
+              "type": "string"
+            },
+            {
+              "id": "d5",
+              "name": "news",
+              "value": "={{ JSON.parse($json.choices[0].message.content).news }}",
+              "type": "string"
+            },
+            {
+              "id": "d6",
+              "name": "sales_hooks",
+              "value": "={{ JSON.parse($json.choices[0].message.content).sales_hooks }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4ad1c456-d316-44c9-86f1-8af6f65511e9",
+      "name": "Разобрать досье",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1056,
+        -224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Форматирование досье для Telegram\nconst d = $input.first().json;\n\n// Хелпер: проверка, есть ли осмысленное значение\nfunction has(val) {\n  if (!val) return false;\n  const v = String(val).toLowerCase().trim();\n  return v && !v.includes('не найдено') && !v.includes('недостаточно данных') && v !== '-';\n}\n\n// Хелпер: ограничить список ЛПР первыми N\nfunction trimList(val, n) {\n  if (!has(val)) return null;\n  const parts = String(val).split(/[,;]/).map(s => s.trim()).filter(Boolean);\n  const limited = parts.slice(0, n);\n  let result = limited.join(', ');\n  if (parts.length > n) result += ' и др.';\n  return result;\n}\n\n// Собираем сообщение, пропуская пустые разделы\nlet lines = [];\nlines.push(`🏢 ДОСЬЕ: ${d.company}`);\nlines.push('');\n\nif (has(d.industry)) {\n  lines.push(`📊 Ниша: ${d.industry}`);\n  lines.push('');\n}\n\nif (has(d.description)) {\n  lines.push(`📝 О компании:\\n${d.description}`);\n  lines.push('');\n}\n\nconst dm = trimList(d.decision_makers, 5);\nif (dm) {\n  lines.push(`👤 Ключевые лица:\\n${dm}`);\n  lines.push('');\n}\n\nif (has(d.news)) {\n  lines.push(`📰 Новости:\\n${d.news}`);\n  lines.push('');\n}\n\nif (has(d.sales_hooks)) {\n  const hooks = String(d.sales_hooks)\n    .split(/[.;\\n]/)\n    .map(s => s.trim())\n    .filter(s => s.length > 5);\n  const hooksText = hooks.length > 1\n    ? hooks.map(h => `• ${h}`).join('\\n')\n    : d.sales_hooks;\n  lines.push(`🎯 Зацепки для продаж:\\n${hooksText}`);\n  lines.push('');\n}\n\nlines.push(`🕐 Проанализировано: ${new Date().toLocaleDateString('ru-RU')}`);\n\nconst report = lines.join('\\n').trim();\n\nreturn [{ json: { ...d, report } }];"
+      },
+      "id": "98e674c5-3887-43ba-8093-fc9bf96f98cd",
+      "name": "Форматировать досье",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1248,
+        -224
+      ],
+      "notes": "Форматирование в читаемое сообщение. Этот узел допилим через Claude Code в конце проекта."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.report }}",
+        "additionalFields": {}
+      },
+      "id": "3d1563ba-fbcb-45c1-a0c8-271f4aadb7ee",
+      "name": "Отправить досье в Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1456,
+        -224
+      ],
+      "webhookId": "37b95a2b-18c9-4afa-9be8-5b6e4d723d04",
+      "credentials": {
+        "telegramApi": {
+          "id": "D97xziB7mWfr5vRQ",
+          "name": "ресерч"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "1XzGSwrZHzXCZ3qUohCtIJnaEQaOcmlN90UmmJqVNd7M",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Sheet1",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "company": "={{ $('Разобрать досье').item.json.company }}",
+            "timestamp": "={{ $now.toISO() }}",
+            "industry": "={{ $('Разобрать досье').item.json.industry }}",
+            "description": "={{ $('Разобрать досье').item.json.description }}",
+            "decision_makers": "={{ $('Разобрать досье').item.json.decision_makers }}",
+            "news": "={{ $('Разобрать досье').item.json.news }}",
+            "sales_hooks": "={{ $('Разобрать досье').item.json.sales_hooks }}"
+          },
+          "matchingColumns": [
+            "company"
+          ],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "industry",
+              "displayName": "industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "description",
+              "displayName": "description",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "decision_makers",
+              "displayName": "decision_makers",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "news",
+              "displayName": "news",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "sales_hooks",
+              "displayName": "sales_hooks",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a2c0d36e-65db-4c13-ac63-8abdbb0d04df",
+      "name": "Записать в Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1648,
+        -224
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "gXIUduZym66NvrCg",
+          "name": "Google Sheets OAuth2 API"
+        }
+      },
+      "notes": "Полное досье в таблицу. Матчинг по company (одна компания = одна строка, обновляется)."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Разобрать компанию').item.json.chat_id }}",
+        "text": "Не понял, какую компанию проанализировать. Напишите, например: «Проанализируй компанию Тинькофф».",
+        "additionalFields": {}
+      },
+      "id": "b1bb4a2c-410c-4db3-9df1-e46b1e11436b",
+      "name": "Ответ: непонятный запрос",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        16
+      ],
+      "webhookId": "a9106f6b-e489-4783-8efb-fe93f497df08",
+      "credentials": {
+        "telegramApi": {
+          "id": "D97xziB7mWfr5vRQ",
+          "name": "ресерч"
+        }
+      },
+      "notes": "Ветка FALSE: запрос непонятен, просим уточнить."
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Извлечь запрос",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Извлечь запрос": {
+      "main": [
+        [
+          {
+            "node": "Извлечь компанию (LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Извлечь компанию (LLM)": {
+      "main": [
+        [
+          {
+            "node": "Разобрать компанию",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Разобрать компанию": {
+      "main": [
+        [
+          {
+            "node": "Запрос валиден?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Запрос валиден?": {
+      "main": [
+        [
+          {
+            "node": "Tavily: поиск",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ответ: непонятный запрос",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tavily: поиск": {
+      "main": [
+        [
+          {
+            "node": "Собрать материал",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Собрать материал": {
+      "main": [
+        [
+          {
+            "node": "LLM: составить досье",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM: составить досье": {
+      "main": [
+        [
+          {
+            "node": "Разобрать досье",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Разобрать досье": {
+      "main": [
+        [
+          {
+            "node": "Форматировать досье",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Форматировать досье": {
+      "main": [
+        [
+          {
+            "node": "Отправить досье в Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Отправить досье в Telegram": {
+      "main": [
+        [
+          {
+            "node": "Записать в Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "6bce93cd-8e61-4c50-826b-614f3d573626",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "148c3186165d393874113474d90c5695ee227dcb9e011be3eb357e33788edbe5"
+  },
+  "nodeGroups": [],
+  "id": "z2O5jW5TlNUKtAXy",
+  "tags": []
+}
